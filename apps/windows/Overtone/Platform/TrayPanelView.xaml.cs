@@ -102,6 +102,7 @@ public sealed partial class TrayPanelView : UserControl
 
         Toggle(OverlayToggle, on => o.UserVisible = on);
         Toggle(LyricsOnlyToggle, on => o.LyricsOnly = on);
+        Toggle(RomanizeToggle, on => o.RomanizeLyrics = on);
         Toggle(GhostToggle, on => o.Ghost = on);
         Toggle(NativeToggle, on => o.NativeLook = on);
         Toggle(DiscordToggle, on => host.Presence.Enabled = on);
@@ -118,6 +119,11 @@ public sealed partial class TrayPanelView : UserControl
         Radio(ToneSystem, () => o.Tone = OverlayTone.System);
         Radio(ToneDark, () => o.Tone = OverlayTone.Dark);
         Radio(ToneLight, () => o.Tone = OverlayTone.Light);
+        Radio(PausedKeep, () => o.HideWhenPausedSeconds = 0);
+        Radio(Paused10, () => o.HideWhenPausedSeconds = 10);
+        Radio(Paused30, () => o.HideWhenPausedSeconds = 30);
+        Radio(Paused60, () => o.HideWhenPausedSeconds = 60);
+        Radio(Paused300, () => o.HideWhenPausedSeconds = 300);
         Radio(StatusArtist, () => host.Presence.StatusLine = DiscordStatusLine.Artist);
         Radio(StatusTitle, () => host.Presence.StatusLine = DiscordStatusLine.Title);
         Radio(StatusAlbum, () => host.Presence.StatusLine = DiscordStatusLine.Album);
@@ -128,6 +134,8 @@ public sealed partial class TrayPanelView : UserControl
 
         Toggle(SnapToggle, on => o.SnapToEdges = on);
         Toggle(GhostDimToggle, on => o.GhostDims = on);
+        Toggle(GhostSeeThroughToggle, on => o.GhostSeeThrough = on);
+        Toggle(CaptureToggle, on => o.HideFromCapture = on);
         Toggle(MatchBehindToggle, on => o.MatchBehind = on);
         Toggle(TextColoursToggle, on => o.TextOnlyColours = on);
         Toggle(TextShadowToggle, on => o.TextOnlyShadow = on);
@@ -147,11 +155,12 @@ public sealed partial class TrayPanelView : UserControl
 
         Sub(BackgroundRow, BackgroundList);
         Sub(ToneRow, ToneList);
+        Sub(PausedRow, PausedList);
         Sub(StatusRow, StatusList);
         Sub(FilterRow, FilterList);
         Sub(MoreRow, MoreList);
         // Resting on any other row closes an open flyout, as in a context menu.
-        foreach (var row in new FrameworkElement[] { OverlayToggle, LayoutRow, LyricsOnlyToggle, GhostToggle, NativeToggle, DiscordToggle, UpdateRow, QuitRow })
+        foreach (var row in new FrameworkElement[] { OverlayToggle, LayoutRow, LyricsOnlyToggle, RomanizeToggle, GhostToggle, NativeToggle, DiscordToggle, UpdateRow, QuitRow })
             row.PointerEntered += (_, _) => { if (_openRow is not null) Hover(320, CloseFlyout); else CancelHover(); };
 
         UpdateRow.Click += (_, _) =>
@@ -253,6 +262,14 @@ public sealed partial class TrayPanelView : UserControl
             OverlayToggle.IsChecked = o.UserVisible;
             LyricsOnlyToggle.IsChecked = o.LyricsOnly;
             GhostToggle.IsChecked = o.Ghost;
+            RomanizeToggle.IsChecked = o.RomanizeLyrics;
+            var paused = o.HideWhenPausedSeconds;
+            PausedKeep.IsChecked = paused <= 0;
+            Paused10.IsChecked = paused == 10;
+            Paused30.IsChecked = paused == 30;
+            Paused60.IsChecked = paused == 60;
+            Paused300.IsChecked = paused == 300;
+            PausedValue.Text = paused <= 0 ? "Keep showing" : paused < 60 ? $"Hide after {paused} s" : $"Hide after {paused / 60} min";
             // Lyrics only has one line or several, and no player card.
             var lyricsOnly = o.LyricsOnly;
             PillPillText.Text = lyricsOnly ? "One line" : "Pill";
@@ -328,6 +345,8 @@ public sealed partial class TrayPanelView : UserControl
             // More.
             SnapToggle.IsChecked = o.SnapToEdges;
             GhostDimToggle.IsChecked = o.GhostDims;
+            GhostSeeThroughToggle.IsChecked = o.GhostSeeThrough;
+            CaptureToggle.IsChecked = o.HideFromCapture;
             MusicOnlyToggle.IsChecked = h.Settings.MusicOnly;
             StartupToggle.IsChecked = Startup.Enabled;
             TrayColourToggle.IsChecked = h.Settings.ColorTrayIcon;

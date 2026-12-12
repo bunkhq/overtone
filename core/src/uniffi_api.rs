@@ -46,6 +46,13 @@ pub fn censor(text: String, level: crate::censor::CensorLevel) -> String {
     crate::censor::censor(&text, level)
 }
 
+/// Romanized lines of a song (see `romanize.rs`): one entry per line, `None`
+/// where a line has nothing to romanize.
+#[uniffi::export]
+pub fn romanize_lines(lines: Vec<String>) -> Vec<Option<String>> {
+    crate::romanize::romanize_lines(&lines)
+}
+
 /// Three vivid colours for a coloured menu-bar / tray icon (the highlight first,
 /// then the most different hues among the cover's colours), lit for the bar's
 /// appearance and at least 3:1 against it. Same as the Windows tray icon.

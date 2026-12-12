@@ -53,6 +53,7 @@ internal static unsafe partial class CoreLib
     [DllImport(Dll)] private static extern uint ot_tint_oklch(uint baseColor, uint toward, float t);
     [DllImport(Dll)] private static extern float ot_flat_tint();
     [DllImport(Dll)] private static extern nint ot_censor([MarshalAs(UnmanagedType.LPUTF8Str)] string text, int level);
+    [DllImport(Dll)] private static extern nint ot_romanize_lines([MarshalAs(UnmanagedType.LPUTF8Str)] string lines);
 
     public static string Version => Marshal.PtrToStringUTF8(ot_version()) ?? "?";
 
@@ -63,6 +64,25 @@ internal static unsafe partial class CoreLib
         if (level == 0 || string.IsNullOrEmpty(text)) return text;
         var ptr = ot_censor(text, level);
         try { return Marshal.PtrToStringUTF8(ptr) ?? text; }
+        finally { ot_string_free(ptr); }
+    }
+
+    /// <summary>
+    /// Romanized lines of a song (core/src/romanize.rs): one per line, each the line
+    /// itself when it has nothing to romanize. The whole song goes at once, so a
+    /// kanji-only line in a Japanese song is read as Japanese. Japanese segmentation
+    /// takes a few milliseconds a line: call off the UI thread.
+    /// </summary>
+    public static string[] RomanizeLines(IReadOnlyList<string> lines)
+    {
+        if (lines.Count == 0) return [];
+        // Lines are joined by newlines, so one inside a line would shift the rest.
+        var ptr = ot_romanize_lines(string.Join('\n', lines.Select(l => l.Replace('\n', ' '))));
+        try
+        {
+            var got = (Marshal.PtrToStringUTF8(ptr) ?? "").Split('\n');
+            return got.Length == lines.Count ? got : [.. lines];
+        }
         finally { ot_string_free(ptr); }
     }
 

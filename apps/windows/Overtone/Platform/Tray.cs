@@ -40,7 +40,7 @@ public sealed class Tray : IDisposable
         {
             ToolTipText = "Overtone",
             NoLeftClickDelay = true,
-            LeftClickCommand = new Relay(() => _overlay.UserVisible = !_overlay.UserVisible),
+            LeftClickCommand = new Relay(_overlay.ToggleVisible),
             RightClickCommand = new Relay(() => _panel.Toggle(IconRect())),
             Icon = _brandIcon,
         };

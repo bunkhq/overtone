@@ -9,6 +9,7 @@
 //! - [`lrc`]: LRC parsing and line lookup by playback position.
 //! - [`clock`]: playback position interpolation between OS updates.
 //! - [`censor`]: word filter for published text (the Discord status).
+//! - [`romanize`]: romanized lyrics for non-Latin scripts.
 //! - [`matcher`]: track-name normalisation for lyrics lookups.
 //! - [`uniffi_api`]: UniFFI exports for the Swift shell, behind the `uniffi` feature.
 //! - [`lyrics`]: lyrics providers (LRCLIB), behind the `net` feature.
@@ -27,6 +28,7 @@ pub mod lrc;
 pub mod lyrics;
 pub mod matcher;
 pub mod palette;
+pub mod romanize;
 
 pub use clock::PlaybackClock;
 pub use color::Rgb;

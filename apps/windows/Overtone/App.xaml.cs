@@ -44,7 +44,7 @@ public partial class App : Application
         // The same global shortcuts as on macOS, with Ctrl+Alt+Shift.
         var overlay = _overlay;
         _hotKeys = new HotKeys(overlay.Hwnd);
-        _hotKeys.Register(HotKeys.ToggleOverlay, () => overlay.UserVisible = !overlay.UserVisible);
+        _hotKeys.Register(HotKeys.ToggleOverlay, overlay.ToggleVisible);
         _hotKeys.Register(HotKeys.Ghost, () => overlay.Ghost = !overlay.Ghost);
         _hotKeys.Register(HotKeys.CycleLayout, overlay.CycleMode);
         var tray = _tray;

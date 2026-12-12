@@ -18,9 +18,12 @@ path = "src/bin/uniffi-bindgen.rs"
 required-features = ["bindgen"]
 
 [features]
-default = ["net"]
+default = ["net", "romanize-ja"]
 # HTTP lyrics providers. Off for builds that only need palette/clock/LRC.
 net = ["dep:ureq", "dep:serde", "dep:serde_json", "dep:zune-jpeg"]
+# Japanese romanization with a real dictionary (Lindera + IPADIC, ~45 MB).
+# Off: kana is still romanized, kanji falls back to its Chinese reading.
+romanize-ja = ["dep:lindera"]
 # UniFFI exports for the Swift shell (src/uniffi_api.rs).
 uniffi = ["dep:uniffi"]
 # The uniffi-bindgen CLI, only needed to generate bindings.
@@ -28,6 +31,10 @@ bindgen = ["uniffi", "uniffi/cli"]
 
 [dependencies]
 unicode-normalization = "0.1"
+# Transliteration of non-Latin scripts to ASCII (romanized lyrics).
+any_ascii = "0.3.3"
+# Japanese word segmentation and readings; its build script fetches IPADIC and checks a pinned SHA-256.
+lindera = { version = "7.4.2", default-features = false, features = ["embed-ipadic"], optional = true }
 ureq = { version = "2.12", features = ["json"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

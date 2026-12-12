@@ -89,6 +89,26 @@ public sealed class LyricsService
         return doc;
     }
 
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<LyricsDoc, LyricsDoc> _romanized = new();
+
+    /// <summary>
+    /// The same lyrics in Latin letters (Japanese, Chinese, Korean, Cyrillic...); lines
+    /// already in Latin stay as they are. Computed once per song, off the UI thread.
+    /// </summary>
+    public async Task<LyricsDoc> RomanizedAsync(LyricsDoc doc)
+    {
+        if (!doc.HasLines) return doc;
+        lock (_gate)
+        {
+            if (_romanized.TryGetValue(doc, out var hit)) return hit;
+        }
+        var texts = await Task.Run(() => CoreLib.RomanizeLines(doc.Lines.Select(l => l.Text).ToList()));
+        var lines = doc.Lines.Select((l, i) => l.IsGap ? l : l with { Text = texts[i] }).ToList();
+        var result = doc with { Lines = lines };
+        lock (_gate) _romanized.AddOrUpdate(doc, result);
+        return result;
+    }
+
     private static LyricsDoc Parse(JsonElement root)
     {
         switch (root.GetProperty("status").GetString())

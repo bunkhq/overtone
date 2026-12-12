@@ -37,6 +37,13 @@ public sealed class NowPlayingService : IDisposable
     private readonly DispatcherQueue _ui;
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _session;
+
+    /// <summary>
+    /// The session whose item has been read (and, in music-only, judged music). Only its
+    /// timeline reaches the overlay: a session picked a moment ago, a video in a browser
+    /// tab say, must not move the lyrics before it's known to be the song.
+    /// </summary>
+    private GlobalSystemMediaTransportControlsSession? _confirmed;
     private readonly List<GlobalSystemMediaTransportControlsSession> _hooked = [];
     private CancellationTokenSource? _readCts;
     private TrackInfo? _track;
@@ -53,10 +60,12 @@ public sealed class NowPlayingService : IDisposable
     /// </summary>
     private readonly DispatcherQueueTimer _poll;
 
-    // Music-only: sessions whose current item was judged not music, by app id, with
-    // the title that was judged; a change of item clears the mark. Verdicts are
-    // cached per app + artist + title so a song is never looked up twice.
-    private readonly Dictionary<string, string> _notMusic = new();
+    // Music-only: sessions whose current item was judged not music, with the title
+    // that was judged; a change of item clears the mark. Keyed by session, not app:
+    // a browser runs one session per tab, all with the same app id, and a video in
+    // one tab must not hide the music in another. Verdicts are cached per app +
+    // artist + title so a song is never looked up twice.
+    private readonly Dictionary<GlobalSystemMediaTransportControlsSession, string> _notMusic = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, bool> _verdicts = new();
     private bool _musicOnly = true;
 
@@ -144,17 +153,43 @@ public sealed class NowPlayingService : IDisposable
             s.TimelinePropertiesChanged += OnTimeline;
             _hooked.Add(s);
         }
+        // Forget marks on sessions that have closed.
+        foreach (var gone in _notMusic.Keys.Where(k => !_hooked.Any(h => ReferenceEquals(h, k))).ToList())
+            _notMusic.Remove(gone);
         Reselect();
     }
 
-    private bool IsCurrent(GlobalSystemMediaTransportControlsSession s) => _session?.SourceAppUserModelId == s.SourceAppUserModelId;
+    /// <summary>
+    /// Whether two references are the same session. Not by app id alone: a browser
+    /// runs one session per tab, all with the same app id. GetSessions hands back the
+    /// same wrapper for a session each time, but GetCurrentSession (and possibly event
+    /// senders) can hand back another wrapper of it; for an app with a single session
+    /// the app id still decides unambiguously.
+    /// </summary>
+    private bool Same(GlobalSystemMediaTransportControlsSession? a, GlobalSystemMediaTransportControlsSession? b)
+    {
+        if (a is null || b is null) return false;
+        if (ReferenceEquals(a, b)) return true;
+        try
+        {
+            var id = a.SourceAppUserModelId;
+            return id == b.SourceAppUserModelId && _hooked.Count(h => h.SourceAppUserModelId == id) <= 1;
+        }
+        catch { return false; } // a session that went away
+    }
+
+    /// <summary>The hooked session <paramref name="s"/> is (it may arrive as another wrapper), or null.</summary>
+    private GlobalSystemMediaTransportControlsSession? Hooked(GlobalSystemMediaTransportControlsSession s) =>
+        _hooked.FirstOrDefault(h => Same(h, s));
+
+    private bool IsCurrent(GlobalSystemMediaTransportControlsSession s) => Same(_session, s);
 
     private void OnMedia(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs _) =>
         _ui.TryEnqueue(() =>
         {
             if (IsCurrent(s)) ScheduleRead();
             // A session skipped as "not music" gets a fresh look when its item changes.
-            else if (_notMusic.Remove(s.SourceAppUserModelId)) Reselect();
+            else if (Hooked(s) is { } h && _notMusic.Remove(h)) Reselect();
         });
 
     private void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs _) =>
@@ -174,29 +209,26 @@ public sealed class NowPlayingService : IDisposable
             catch { return false; }
         }
         // Sessions judged "not music" (a video in a browser tab) don't compete.
-        sessions = sessions.Where(s => !_notMusic.ContainsKey(s.SourceAppUserModelId)).ToList();
+        sessions = sessions.Where(s => !_notMusic.ContainsKey(s)).ToList();
         // Keep the current session while it plays, so two players don't fight.
         var current = sessions.FirstOrDefault(IsCurrent);
         var pick = current is not null && Playing(current)
             ? current
-            : sessions.FirstOrDefault(Playing) ?? current ?? sessions.FirstOrDefault(x => x.SourceAppUserModelId == _manager.GetCurrentSession()?.SourceAppUserModelId) ?? sessions.FirstOrDefault();
+            : sessions.FirstOrDefault(Playing) ?? current ?? sessions.FirstOrDefault(x => Same(x, _manager.GetCurrentSession())) ?? sessions.FirstOrDefault();
 
-        if (pick?.SourceAppUserModelId == _session?.SourceAppUserModelId && pick is not null)
-        {
-            _session = pick;
-            return;
-        }
+        if (Same(pick, _session)) return;
         _session = pick;
+        _confirmed = null;
+        _poll.Stop();
         _lastPlaying = null; // a new session's first report is trusted as-is
         if (pick is null)
         {
-            _poll.Stop();
             _track = null;
             TrackChanged?.Invoke(null);
             return;
         }
+        // Its timeline follows once its item is read (and, in music-only, judged music).
         ScheduleRead(immediate: true);
-        PushTimeline();
     }
 
     private void ScheduleRead(bool immediate = false)
@@ -218,13 +250,17 @@ public sealed class NowPlayingService : IDisposable
 
             if (_musicOnly && !await IsMusicAsync(s.SourceAppUserModelId, p))
             {
-                if (ct.IsCancellationRequested || _session != s) return;
-                _notMusic[s.SourceAppUserModelId] = p.Title ?? "";
+                if (ct.IsCancellationRequested || !Same(_session, s)) return;
+                _notMusic[s] = p.Title ?? "";
                 _session = null;
+                _confirmed = null;
                 Reselect(); // another player, or nothing
                 return;
             }
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested || !Same(_session, s)) return;
+            // Known to be the song now: its timeline may reach the overlay.
+            var confirming = !Same(_confirmed, s);
+            _confirmed = s;
 
             var tl = s.GetTimelineProperties();
             var duration = (tl.EndTime - tl.StartTime).TotalMilliseconds;
@@ -233,14 +269,23 @@ public sealed class NowPlayingService : IDisposable
 
             // Players fire title, artwork and timeline as separate events: skip re-reads
             // that change nothing, but take artwork that arrives after the title.
-            if (candidate.SameSong(_track) && _track!.Art is not null) return;
+            if (candidate.SameSong(_track) && _track!.Art is not null)
+            {
+                if (confirming) PushTimeline();
+                return;
+            }
 
             var art = await ReadArtworkAsync(p.Thumbnail);
             if (ct.IsCancellationRequested) return;
-            if (candidate.SameSong(_track) && art is null) return;
+            if (candidate.SameSong(_track) && art is null)
+            {
+                if (confirming) PushTimeline();
+                return;
+            }
 
             _track = candidate with { Art = art };
             TrackChanged?.Invoke(_track);
+            if (confirming) PushTimeline();
         }
         catch (OperationCanceledException) { }
         catch (Exception) { /* session vanished between events */ }
@@ -308,7 +353,7 @@ public sealed class NowPlayingService : IDisposable
     private void PushTimeline()
     {
         var s = _session;
-        if (s is null) return;
+        if (s is null || !Same(s, _confirmed)) return;
         try
         {
             var tl = s.GetTimelineProperties();

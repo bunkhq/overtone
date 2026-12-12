@@ -102,6 +102,31 @@ pub unsafe extern "C" fn ot_censor(text: *const c_char, level: i32) -> *mut c_ch
     into_c(crate::censor::censor(&read_str(text), crate::censor::CensorLevel::from_i32(level)))
 }
 
+/// Romanized lyrics (see `romanize.rs`). `lines` is a song's lines joined by
+/// `\n`; the result has the same number of lines, each romanized, or left as it
+/// was when it has nothing to romanize. The whole song is passed at once so a
+/// kanji-only line in a Japanese song isn't read as Chinese. Free with `ot_string_free`.
+///
+/// # Safety
+/// `lines` must be null or valid NUL-terminated UTF-8.
+#[no_mangle]
+pub unsafe extern "C" fn ot_romanize_lines(lines: *const c_char) -> *mut c_char {
+    let text = read_str(lines);
+    // A panic in the segmenter (third-party code) must not take the app down:
+    // the lines come back as they were.
+    let out = std::panic::catch_unwind(|| {
+        let lines: Vec<&str> = text.split('\n').collect();
+        crate::romanize::romanize_lines(&lines)
+            .into_iter()
+            .zip(&lines)
+            .map(|(r, l)| r.unwrap_or_else(|| l.to_string()))
+            .collect::<Vec<String>>()
+            .join("\n")
+    })
+    .unwrap_or_else(|_| text.clone());
+    into_c(out)
+}
+
 /// Strength of that tint, shared so both shells use the same value.
 #[no_mangle]
 pub extern "C" fn ot_flat_tint() -> f32 {

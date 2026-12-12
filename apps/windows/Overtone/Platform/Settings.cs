@@ -78,6 +78,25 @@ public sealed class Settings
     public bool GhostDims { get; set; } = true;
 
     /// <summary>
+    /// Ghost mode: the overlay turns almost see-through while the pointer is over it,
+    /// so what's underneath can be read (tray menu, on by default). The controls still
+    /// firm up under the pointer.
+    /// </summary>
+    public bool GhostSeeThrough { get; set; } = true;
+
+    /// <summary>The overlay is left out of screenshots, recordings and screen sharing (tray menu, off by default).</summary>
+    public bool HideFromCapture { get; set; } = false;
+
+    /// <summary>Lyrics in Japanese, Chinese, Korean, Cyrillic and other scripts shown in Latin letters (tray menu, off by default).</summary>
+    public bool RomanizeLyrics { get; set; } = false;
+
+    /// <summary>
+    /// Seconds a paused song stays on screen before the overlay fades away (tray menu);
+    /// it comes back when playback resumes. 0 keeps it on screen while paused.
+    /// </summary>
+    public int HideWhenPausedSeconds { get; set; } = 30;
+
+    /// <summary>
     /// With no background, the text turns dark over light screens and light over dark
     /// ones (tray menu, on by default), whatever the tone. Off: the tone decides.
     /// </summary>

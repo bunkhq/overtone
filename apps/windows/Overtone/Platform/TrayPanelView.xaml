@@ -591,6 +591,17 @@
                     <TextBlock Grid.Column="1" Text="Lyrics only" Style="{StaticResource RowLabel}" />
                 </Grid>
             </ToggleButton>
+            <ToggleButton x:Name="RomanizeToggle" Style="{StaticResource MenuToggle}"
+                          AutomationProperties.Name="Romanize lyrics in other scripts">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8C1;" Style="{StaticResource RowIcon}" />
+                    <TextBlock Grid.Column="1" Text="Romanize lyrics" Style="{StaticResource RowLabel}" />
+                </Grid>
+            </ToggleButton>
             <ToggleButton x:Name="GhostToggle" Style="{StaticResource MenuToggle}" AutomationProperties.Name="Ghost mode">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -601,6 +612,20 @@
                     <FontIcon Glyph="&#xE81E;" Style="{StaticResource RowIcon}" />
                     <TextBlock Grid.Column="1" Text="Ghost mode" Style="{StaticResource RowLabel}" />
                     <TextBlock x:Name="GhostKey" Grid.Column="2" Style="{StaticResource RowHint}" />
+                </Grid>
+            </ToggleButton>
+            <ToggleButton x:Name="PausedRow" Style="{StaticResource MenuSub}" AutomationProperties.Name="When paused">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE769;" Style="{StaticResource RowIcon}" />
+                    <TextBlock Grid.Column="1" Text="When paused" Style="{StaticResource RowLabel}" />
+                    <TextBlock x:Name="PausedValue" Grid.Column="2" Style="{StaticResource RowHint}" />
+                    <FontIcon Grid.Column="3" Style="{StaticResource Chevron}" Margin="-4,0,0,0" />
                 </Grid>
             </ToggleButton>
 
@@ -758,6 +783,15 @@
                         <ToggleButton x:Name="ToneDark" Style="{StaticResource MenuOption}"><TextBlock Text="Dark" Style="{StaticResource RowLabel}" /></ToggleButton>
                         <ToggleButton x:Name="ToneLight" Style="{StaticResource MenuOption}"><TextBlock Text="Light" Style="{StaticResource RowLabel}" /></ToggleButton>
                     </StackPanel>
+                    <StackPanel x:Name="PausedList" Padding="0,4,0,4" XYFocusKeyboardNavigation="Enabled" Visibility="Collapsed">
+                        <ToggleButton x:Name="PausedKeep" Style="{StaticResource MenuOption}"><TextBlock Text="Keep showing" Style="{StaticResource RowLabel}" /></ToggleButton>
+                        <ToggleButton x:Name="Paused10" Style="{StaticResource MenuOption}"><TextBlock Text="Hide after 10 seconds" Style="{StaticResource RowLabel}" /></ToggleButton>
+                        <ToggleButton x:Name="Paused30" Style="{StaticResource MenuOption}"><TextBlock Text="Hide after 30 seconds" Style="{StaticResource RowLabel}" /></ToggleButton>
+                        <ToggleButton x:Name="Paused60" Style="{StaticResource MenuOption}"><TextBlock Text="Hide after 1 minute" Style="{StaticResource RowLabel}" /></ToggleButton>
+                        <ToggleButton x:Name="Paused300" Style="{StaticResource MenuOption}"><TextBlock Text="Hide after 5 minutes" Style="{StaticResource RowLabel}" /></ToggleButton>
+                        <TextBlock FontSize="12" Foreground="{StaticResource InkSoftBrush}" Margin="16,6,14,6" TextWrapping="Wrap"
+                                   Text="It comes back when the music plays again." />
+                    </StackPanel>
                     <StackPanel x:Name="StatusList" Padding="0,4,0,4" XYFocusKeyboardNavigation="Enabled" Visibility="Collapsed">
                         <ToggleButton x:Name="StatusArtist" Style="{StaticResource MenuOption}"><TextBlock Text="Artist" Style="{StaticResource RowLabel}" /></ToggleButton>
                         <ToggleButton x:Name="StatusTitle" Style="{StaticResource MenuOption}"><TextBlock Text="Song title" Style="{StaticResource RowLabel}" /></ToggleButton>
@@ -775,6 +809,14 @@
                         </ToggleButton>
                         <ToggleButton x:Name="GhostDimToggle" Style="{StaticResource MenuToggle}" AutomationProperties.Name="Dim in ghost mode">
                             <TextBlock Text="Dim in ghost mode" Style="{StaticResource RowLabel}" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="GhostSeeThroughToggle" Style="{StaticResource MenuToggle}"
+                                      AutomationProperties.Name="See-through under the pointer in ghost mode">
+                            <TextBlock Text="See-through on hover (ghost)" Style="{StaticResource RowLabel}" />
+                        </ToggleButton>
+                        <ToggleButton x:Name="CaptureToggle" Style="{StaticResource MenuToggle}"
+                                      AutomationProperties.Name="Hide from screenshots and screen sharing">
+                            <TextBlock Text="Hide from screenshots" Style="{StaticResource RowLabel}" />
                         </ToggleButton>
                         <ToggleButton x:Name="MusicOnlyToggle" Style="{StaticResource MenuToggle}" AutomationProperties.Name="Music only (ignore videos)">
                             <TextBlock Text="Music only" Style="{StaticResource RowLabel}" />

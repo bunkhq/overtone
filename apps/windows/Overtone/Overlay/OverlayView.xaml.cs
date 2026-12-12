@@ -845,17 +845,24 @@ public sealed partial class OverlayView : UserControl
     /// Ghost mode's dimming, on the XAML root so it multiplies with the composition
     /// fades of Appear and Disappear rather than fighting them.
     /// </summary>
-    public void SetGhost(bool ghost, bool overControls = false)
+    public void SetGhost(bool ghost, bool overControls = false, bool seeThrough = false)
     {
         _ghostShown = ghost;
         _ghostOverControls = overControls;
+        _ghostSeeThrough = seeThrough;
         Root.OpacityTransition ??= new ScalarTransition { Duration = TimeSpan.FromMilliseconds(Motion.Reduced ? 150 : 200) };
         // Over the controls (the only part that takes clicks) the card firms up, so it's
-        // clear they're live.
-        Root.Opacity = !ghost || !GhostDims ? 1 : overControls ? GhostControlsOpacity : GhostOpacity;
+        // clear they're live. Anywhere else on the card, see-through lets what's under it show.
+        Root.Opacity = !ghost ? 1
+            : overControls ? (GhostDims ? GhostControlsOpacity : 1)
+            : seeThrough ? GhostSeeThroughOpacity
+            : GhostDims ? GhostOpacity : 1;
     }
 
-    private bool _ghostShown, _ghostOverControls;
+    private bool _ghostShown, _ghostOverControls, _ghostSeeThrough;
+
+    /// <summary>Ghost mode with the pointer over the card (not its controls), when see-through is on.</summary>
+    public const double GhostSeeThroughOpacity = 0.15;
 
     /// <summary>Whether ghost mode dims the overlay (a setting: some prefer it at full strength).</summary>
     public bool GhostDims
@@ -865,7 +872,7 @@ public sealed partial class OverlayView : UserControl
         {
             if (_ghostDims == value) return;
             _ghostDims = value;
-            SetGhost(_ghostShown, _ghostOverControls);
+            SetGhost(_ghostShown, _ghostOverControls, _ghostSeeThrough);
         }
     }
 
@@ -905,6 +912,7 @@ public sealed partial class OverlayView : UserControl
         {
             _track = null;
             _lineTimer.Stop();
+            _playingRaised = null;
             RaiseTrackPresence();
             RaisePresence();
             return;
@@ -927,6 +935,7 @@ public sealed partial class OverlayView : UserControl
             _clock?.Dispose();
             _clock = new PlaybackClock(t.DurationMs);
             if (_timeline is { } tl) _clock.Report(tl.PositionMs, tl.ReportedAtMs, tl.Playing, tl.Rate);
+            _sourceDoc = LyricsDoc.Loading;
             SetLyrics(LyricsDoc.Loading);
             _ = LoadLyricsAsync(t);
         }
@@ -1030,8 +1039,45 @@ public sealed partial class OverlayView : UserControl
         try { doc = await _lyrics.GetAsync(t); }
         catch (Exception) { doc = new LyricsDoc(LyricsStatus.Error, false, []); }
         if (!t.SameSong(_track)) return; // the song changed while we waited
+        _sourceDoc = doc;
+        await ShowLyricsAsync(t, doc, animate: Live);
+    }
+
+    /// <summary>The song's lyrics as the provider sent them (before romanization).</summary>
+    private LyricsDoc _sourceDoc = LyricsDoc.NotFound;
+    private bool _romanize;
+    private int _lyricsGen;
+
+    /// <summary>Lyrics in other scripts shown in Latin letters (tray menu). Switching re-lays the current song's lines in place.</summary>
+    public bool RomanizeLyrics
+    {
+        get => _romanize;
+        set
+        {
+            if (_romanize == value) return;
+            _romanize = value;
+            if (_track is { } t && _sourceDoc.HasLines) _ = ShowLyricsAsync(t, _sourceDoc, animate: false);
+        }
+    }
+
+    /// <summary>Shows <paramref name="source"/>, romanized first when that's on. A later call, or a song change, wins.</summary>
+    private async Task ShowLyricsAsync(TrackInfo t, LyricsDoc source, bool animate)
+    {
+        var gen = ++_lyricsGen;
+        var doc = _romanize ? await Romanized(source) : source;
+        if (gen != _lyricsGen || !t.SameSong(_track) || !ReferenceEquals(source, _sourceDoc)) return;
         SetLyrics(doc);
-        SyncLyrics(animate: Live);
+        SyncLyrics(animate);
+    }
+
+    private async Task<LyricsDoc> Romanized(LyricsDoc doc)
+    {
+        try { return await _lyrics.RomanizedAsync(doc); }
+        catch (Exception ex)
+        {
+            Settings.LogError(ex);
+            return doc;
+        }
     }
 
     private long? Duration => _track?.DurationMs ?? _timeline?.DurationMs;
@@ -1050,6 +1096,20 @@ public sealed partial class OverlayView : UserControl
         UpdateTicker();
         UpdateBreath();
         RaisePresence();
+        RaisePlaying();
+    }
+
+    /// <summary>Raised when playback starts or stops (from the corrected clock), so the window can hide a paused song.</summary>
+    public event Action<bool>? PlayingChanged;
+
+    private bool? _playingRaised;
+
+    private void RaisePlaying()
+    {
+        var playing = _clock?.Playing ?? false;
+        if (playing == _playingRaised) return;
+        _playingRaised = playing;
+        PlayingChanged?.Invoke(playing);
     }
 
     /// <summary>Progress fill and elapsed time, from the interpolated clock.</summary>

@@ -66,6 +66,7 @@ public sealed class OverlayWindow : Window
             GhostDims = settings.GhostDims,
             TextOnlyColours = settings.TextOnlyColours,
             TextOnlyShadow = settings.TextOnlyShadow,
+            RomanizeLyrics = settings.RomanizeLyrics,
         };
         Content = _view;
         Title = "Overtone";
@@ -80,6 +81,7 @@ public sealed class OverlayWindow : Window
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
         Win32.MakeOverlay(_hwnd);
+        if (settings.HideFromCapture) Win32.SetHiddenFromCapture(_hwnd, true);
         _scale = Win32.Scale(_hwnd);
         _view.ThemeApplied += p => _acrylic.SetTint(p.Base, p.IsLight);
         _native = settings.NativeLook;
@@ -95,9 +97,12 @@ public sealed class OverlayWindow : Window
 
         _view.TrackPresence += has =>
         {
+            // Something to show after nothing: a fresh start, not still "paused away".
+            if (has && !_hasTrack) _pausedAway = false;
             _hasTrack = has;
             UpdateVisibility();
         };
+        _view.PlayingChanged += OnPlayingChanged;
         _view.CycleModeRequested += CycleMode;
         _view.DesiredSizeChanged += () => { if (!_pressed) AnimateCard(_view.DesiredCardSize); };
         _view.Loaded += (_, _) => _view.XamlRoot.Changed += (_, _) => OnScaleMaybeChanged();
@@ -125,6 +130,10 @@ public sealed class OverlayWindow : Window
         _ghostTimer = DispatcherQueue.CreateTimer();
         _ghostTimer.Interval = TimeSpan.FromMilliseconds(40);
         _ghostTimer.Tick += (_, _) => UpdateGhostHit();
+
+        _pauseTimer = DispatcherQueue.CreateTimer();
+        _pauseTimer.IsRepeating = false;
+        _pauseTimer.Tick += (_, _) => OnPausedLong();
     }
 
     public event Action? StateChanged;
@@ -245,6 +254,125 @@ public sealed class OverlayWindow : Window
             _view.GhostDims = value;
             StateChanged?.Invoke();
         }
+    }
+
+    /// <summary>Ghost mode: almost see-through while the pointer is over the card (tray menu).</summary>
+    public bool GhostSeeThrough
+    {
+        get => _settings.GhostSeeThrough;
+        set
+        {
+            _settings.GhostSeeThrough = value;
+            _settings.Save();
+            if (_ghost) UpdateGhostHit(force: true);
+            StateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Left out of screenshots, recordings and screen sharing (tray menu).</summary>
+    public bool HideFromCapture
+    {
+        get => _settings.HideFromCapture;
+        set
+        {
+            _settings.HideFromCapture = value;
+            _settings.Save();
+            Win32.SetHiddenFromCapture(_hwnd, value);
+            StateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Lyrics in other scripts shown in Latin letters (tray menu).</summary>
+    public bool RomanizeLyrics
+    {
+        get => _settings.RomanizeLyrics;
+        set
+        {
+            _settings.RomanizeLyrics = value;
+            _settings.Save();
+            _view.RomanizeLyrics = value;
+            StateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>Seconds a paused song stays on screen before the overlay hides (tray menu); 0 keeps it.</summary>
+    public int HideWhenPausedSeconds
+    {
+        get => _settings.HideWhenPausedSeconds;
+        set
+        {
+            _settings.HideWhenPausedSeconds = Math.Max(0, value);
+            _settings.Save();
+            // Re-time from now: a shorter delay doesn't hide at once, "never" brings it back.
+            _pausedAway = false;
+            _pauseTimer.Stop();
+            if (!_playing && _hasTrack) StartPauseTimer();
+            UpdateVisibility();
+            StateChanged?.Invoke();
+        }
+    }
+
+    // ── Hide while paused ───────────────────────────────────────────────────
+
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _pauseTimer;
+    private bool _playing, _pausedAway;
+
+    private void OnPlayingChanged(bool playing)
+    {
+        _playing = playing;
+        _pauseTimer.Stop();
+        if (playing)
+        {
+            // Resumed: the overlay comes back.
+            if (_pausedAway)
+            {
+                _pausedAway = false;
+                UpdateVisibility();
+            }
+            return;
+        }
+        StartPauseTimer();
+    }
+
+    private void StartPauseTimer()
+    {
+        var s = _settings.HideWhenPausedSeconds;
+        if (s <= 0) return;
+        _pauseTimer.Interval = TimeSpan.FromSeconds(s);
+        _pauseTimer.Start();
+    }
+
+    private void OnPausedLong()
+    {
+        if (_playing || !_hasTrack) return;
+        // Not from under the pointer, nor mid-drag: someone is about to press play.
+        if (_pressed || CursorOverCard())
+        {
+            _pauseTimer.Interval = TimeSpan.FromSeconds(3);
+            _pauseTimer.Start();
+            return;
+        }
+        _pausedAway = true;
+        UpdateVisibility();
+    }
+
+    /// <summary>The tray icon and the show/hide shortcut: a song hidden for being paused comes back first.</summary>
+    public void ToggleVisible()
+    {
+        if (_userVisible && _pausedAway)
+        {
+            _pausedAway = false;
+            UpdateVisibility();
+            return;
+        }
+        UserVisible = !_userVisible;
+    }
+
+    private bool CursorOverCard()
+    {
+        if (!Win32.GetCursorPos(out var c)) return false;
+        var r = ContentRect();
+        return c.X >= r.X && c.Y >= r.Y && c.X < r.X + r.Width && c.Y < r.Y + r.Height;
     }
 
     /// <summary>With no background, text contrasts with what's behind (tray menu); off, the tone decides.</summary>
@@ -412,7 +540,9 @@ public sealed class OverlayWindow : Window
             if (value) EndDrag();
             _overControls = false;
             Win32.SetClickThrough(_hwnd, value);
+            _seeThrough = false;
             _view.SetGhost(value);
+            RetargetWindowAlpha();
             UpdateGhostTimer();
             StateChanged?.Invoke();
         }
@@ -432,9 +562,17 @@ public sealed class OverlayWindow : Window
         else _ghostTimer.Stop();
     }
 
-    private void UpdateGhostHit()
+    private bool _seeThrough;
+
+    /// <summary>
+    /// Over a control the window takes clicks; over the rest of the card it turns almost
+    /// see-through (when that's on), so what's under it can be read; off the card it's
+    /// ghost mode's usual dim.
+    /// </summary>
+    private void UpdateGhostHit(bool force = false)
     {
         var over = false;
+        var onCard = false;
         if (!_morphing && Win32.GetCursorPos(out var c))
         {
             var p = AppWindow.Position;
@@ -443,12 +581,21 @@ public sealed class OverlayWindow : Window
             {
                 var at = new Point((c.X - p.X) / _scale, (c.Y - p.Y) / _scale);
                 over = _view.ControlBounds().Any(r => r.Contains(at));
+                onCard = CursorOverCard();
             }
         }
-        if (over == _overControls) return;
-        _overControls = over;
-        Win32.SetHitThrough(_hwnd, !over);
-        _view.SetGhost(true, over);
+        var see = onCard && !over && _settings.GhostSeeThrough;
+        if (!force && over == _overControls && see == _seeThrough) return;
+        if (over != _overControls)
+        {
+            _overControls = over;
+            Win32.SetHitThrough(_hwnd, !over);
+        }
+        _seeThrough = see;
+        // Native look: Windows draws the frame and Acrylic, which the content's opacity
+        // can't reach, so the whole window fades instead.
+        _view.SetGhost(true, over, see && !_frame);
+        RetargetWindowAlpha();
     }
 
     /// <summary>The next layout's preset (tray menu, hotkey, double-click). Lyrics only has no player card.</summary>
@@ -563,7 +710,7 @@ public sealed class OverlayWindow : Window
 
     private void UpdateVisibility()
     {
-        var show = _userVisible && _hasTrack;
+        var show = _userVisible && _hasTrack && !_pausedAway;
         if (show == _onScreen) return;
         _onScreen = show;
         UpdateGhostTimer();
@@ -600,8 +747,8 @@ public sealed class OverlayWindow : Window
 
     // ── Whole-window fade (native look) ─────────────────────────────────────
 
-    private bool _fading, _fadeIn;
-    private double _alpha = 1, _fadeFrom;
+    private bool _fading;
+    private double _alpha = 1, _fadeFrom, _fadeTo = 1;
     private DateTime _fadeStart;
     private Action? _fadeDone;
 
@@ -616,7 +763,7 @@ public sealed class OverlayWindow : Window
         _fadeDone = null;
         interrupted?.Invoke(); // a fade-out cut short still settles its bookkeeping
         if (show && !_fading) _alpha = 0; // shown from hidden: start transparent
-        _fadeIn = show;
+        _fadeTo = show ? RestAlpha : 0;
         _fadeDone = done;
         _fadeFrom = _alpha;
         _fadeStart = DateTime.UtcNow;
@@ -628,20 +775,45 @@ public sealed class OverlayWindow : Window
 
     private void OnFadeFrame(object? sender, object e)
     {
-        var duration = _fadeIn ? (Motion.Reduced ? 0.15 : 0.22) : 0.16;
+        var duration = _fadeTo > _fadeFrom ? (Motion.Reduced ? 0.15 : 0.22) : _fadeTo > 0 ? 0.2 : 0.16;
         var t = Math.Clamp((DateTime.UtcNow - _fadeStart).TotalSeconds / duration, 0, 1);
         var k = 1 - Math.Pow(1 - t, 3); // ease out
-        _alpha = _fadeFrom + ((_fadeIn ? 1 : 0) - _fadeFrom) * k;
+        _alpha = _fadeFrom + (_fadeTo - _fadeFrom) * k;
         Win32.SetAlpha(_hwnd, (byte)Math.Round(_alpha * 255));
         if (t < 1) return;
 
         _fading = false;
         Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= OnFadeFrame;
         // Faded in: an ordinary window again (ghost mode keeps it layered for click-through).
-        if (_fadeIn) Win32.EndAlpha(_hwnd, keepLayered: _ghost);
+        if (_fadeTo >= 1) Win32.EndAlpha(_hwnd, keepLayered: _ghost);
         var done = _fadeDone;
         _fadeDone = null;
         done?.Invoke();
+    }
+
+    /// <summary>The window's opacity while on screen: see-through under the pointer in native look, else opaque.</summary>
+    private double RestAlpha => _frame && _ghost && _seeThrough ? OverlayView.GhostSeeThroughOpacity : 1;
+
+    /// <summary>Fades the on-screen window toward <see cref="RestAlpha"/> (native look's see-through); a hide in progress is left alone.</summary>
+    private void RetargetWindowAlpha()
+    {
+        if (!_onScreen || _fadeDone is not null) return;
+        var to = RestAlpha;
+        if (Math.Abs(to - (_fading ? _fadeTo : _alpha)) < 0.001) return;
+        _fadeTo = to;
+        _fadeFrom = _alpha;
+        _fadeStart = DateTime.UtcNow;
+        if (Motion.Reduced)
+        {
+            _alpha = to;
+            Win32.SetAlpha(_hwnd, (byte)Math.Round(to * 255));
+            if (to >= 1) Win32.EndAlpha(_hwnd, keepLayered: _ghost);
+            return;
+        }
+        Win32.SetAlpha(_hwnd, (byte)Math.Round(_alpha * 255));
+        if (_fading) return;
+        _fading = true;
+        Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += OnFadeFrame;
     }
 
     // ── Geometry (physical pixels) ──────────────────────────────────────────

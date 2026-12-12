@@ -154,6 +154,16 @@ internal static class Win32
         SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
     }
 
+    [DllImport("user32.dll")] private static extern bool SetWindowDisplayAffinity(nint hwnd, uint affinity);
+    private const uint WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
+
+    /// <summary>
+    /// Leaves the window out of screenshots, recordings and screen sharing (it stays
+    /// visible on the screen itself). Windows 10 2004 and later; false where unsupported.
+    /// </summary>
+    public static bool SetHiddenFromCapture(nint hwnd, bool hidden) =>
+        SetWindowDisplayAffinity(hwnd, hidden ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
+
     /// <summary>Fully opaque again; the window stays layered while click-through (ghost mode) needs it.</summary>
     public static void EndAlpha(nint hwnd, bool keepLayered)
     {
