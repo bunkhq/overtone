@@ -136,7 +136,9 @@ public sealed partial class TrayPanelView : UserControl
         Toggle(GhostDimToggle, on => o.GhostDims = on);
         Toggle(GhostSeeThroughToggle, on => o.GhostSeeThrough = on);
         Toggle(CaptureToggle, on => o.HideFromCapture = on);
-        Toggle(MatchBehindToggle, on => o.MatchBehind = on);
+        Radio(InkAdapt, () => o.TextInk = TextOnlyInk.Adapt);
+        Radio(InkWhite, () => o.TextInk = TextOnlyInk.White);
+        Radio(InkBlack, () => o.TextInk = TextOnlyInk.Black);
         Toggle(TextColoursToggle, on => o.TextOnlyColours = on);
         Toggle(TextShadowToggle, on => o.TextOnlyShadow = on);
         Toggle(MusicOnlyToggle, on =>
@@ -291,12 +293,19 @@ public sealed partial class TrayPanelView : UserControl
             var drawn = !o.NativeLook || bg == OverlayBackground.None;
             BgCover.IsEnabled = BgGradient.IsEnabled = BgSolid.IsEnabled = drawn;
             MatchBehindPanel.Visibility = bg == OverlayBackground.None ? Visibility.Visible : Visibility.Collapsed;
-            MatchBehindToggle.IsChecked = o.MatchBehind;
+            InkAdapt.IsChecked = o.TextInk == TextOnlyInk.Adapt;
+            InkWhite.IsChecked = o.TextInk == TextOnlyInk.White;
+            InkBlack.IsChecked = o.TextInk == TextOnlyInk.Black;
             TextColoursToggle.IsChecked = o.TextOnlyColours;
             TextShadowToggle.IsChecked = o.TextOnlyShadow;
             BackgroundNote.Text = bg == OverlayBackground.None
                 ? (o.TextOnlyColours ? "Text in the album's colours" : "Black or white text")
-                    + (o.MatchBehind ? ", dark over light screens and light over dark ones." : ", in the tone you pick.")
+                    + o.TextInk switch
+                    {
+                        TextOnlyInk.White => ", always light.",
+                        TextOnlyInk.Black => ", always dark.",
+                        _ => ", dark over light screens and light over dark ones.",
+                    }
                 : drawn ? "" : "The native look uses tinted Acrylic. Turn it off to pick a background.";
             BackgroundNote.Visibility = BackgroundNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             BackgroundValue.Text = bg == OverlayBackground.None ? "None"

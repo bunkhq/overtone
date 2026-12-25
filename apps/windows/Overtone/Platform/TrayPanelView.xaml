@@ -761,10 +761,19 @@
                         </ToggleButton>
                         <StackPanel x:Name="MatchBehindPanel">
                             <Rectangle Style="{StaticResource Separator}" />
-                            <ToggleButton x:Name="MatchBehindToggle" Style="{StaticResource MenuToggle}"
-                                          AutomationProperties.Name="Adapt text to what's behind">
+                            <ToggleButton x:Name="InkAdapt" Style="{StaticResource MenuOption}"
+                                          AutomationProperties.Name="Text adapts to what's behind">
                                 <TextBlock Text="Adapt to what's behind" Style="{StaticResource RowLabel}" />
                             </ToggleButton>
+                            <ToggleButton x:Name="InkWhite" Style="{StaticResource MenuOption}"
+                                          AutomationProperties.Name="Always light text">
+                                <TextBlock Text="Always light text" Style="{StaticResource RowLabel}" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="InkBlack" Style="{StaticResource MenuOption}"
+                                          AutomationProperties.Name="Always dark text">
+                                <TextBlock Text="Always dark text" Style="{StaticResource RowLabel}" />
+                            </ToggleButton>
+                            <Rectangle Style="{StaticResource Separator}" />
                             <ToggleButton x:Name="TextColoursToggle" Style="{StaticResource MenuToggle}"
                                           AutomationProperties.Name="Text in album colours">
                                 <TextBlock Text="Album colours" Style="{StaticResource RowLabel}" />

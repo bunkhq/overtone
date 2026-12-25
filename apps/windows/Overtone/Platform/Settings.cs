@@ -21,6 +21,17 @@ public enum OverlayBackground
 /// <summary>Dark card with light text, or a pale card with dark text. Auto picks light only for pale covers.</summary>
 public enum OverlayTone { Auto, Dark, Light, System }
 
+/// <summary>Text colour with no background: following what's on screen behind it, or fixed.</summary>
+public enum TextOnlyInk
+{
+    /// <summary>Dark over light screens, light over dark ones.</summary>
+    Adapt,
+    /// <summary>White (light) text whatever is behind.</summary>
+    White,
+    /// <summary>Black (dark) text whatever is behind.</summary>
+    Black,
+}
+
 /// <summary>Word filter for what Overtone sends to Discord. Values match the core's levels.</summary>
 public enum DiscordFilter { Off = 0, Offensive = 1, All = 2 }
 
@@ -74,6 +85,12 @@ public sealed class Settings
     /// <summary>A dropped overlay springs to the nearest screen edge (tray menu, on by default). Off: it stays where it's dropped.</summary>
     public bool SnapToEdges { get; set; } = true;
 
+    /// <summary>
+    /// Ghost mode was on when Overtone last ran (tray menu, Ctrl+Alt+Shift+G), so it
+    /// starts that way again. The tray menu and the shortcut still turn it off.
+    /// </summary>
+    public bool Ghost { get; set; } = false;
+
     /// <summary>Ghost mode dims the overlay (tray menu, on by default). Off: it keeps full opacity and only lets clicks through.</summary>
     public bool GhostDims { get; set; } = true;
 
@@ -101,6 +118,13 @@ public sealed class Settings
     /// ones (tray menu, on by default), whatever the tone. Off: the tone decides.
     /// </summary>
     public bool MatchBehind { get; set; } = true;
+
+    /// <summary>
+    /// With no background, the text adapts to what's behind or stays white or black
+    /// (tray menu, Adapt by default). Supersedes <see cref="MatchBehind"/>, which only
+    /// seeds it for settings saved before it existed.
+    /// </summary>
+    public TextOnlyInk TextInk { get; set; } = TextOnlyInk.Adapt;
 
     /// <summary>With no background, text in the album's colours (tray menu, off by default). Off: plain black or white.</summary>
     public bool TextOnlyColours { get; set; } = false;
@@ -136,7 +160,11 @@ public sealed class Settings
             {
                 // "Flat" was the gradient background before Solid existed.
                 var text = File.ReadAllText(FilePath).Replace("\"Flat\"", "\"Gradient\"");
-                return JsonSerializer.Deserialize<Settings>(text, Json) ?? new Settings();
+                var s = JsonSerializer.Deserialize<Settings>(text, Json) ?? new Settings();
+                // Saved before TextInk: matching turned off meant the tone's black or white.
+                if (!text.Contains("\"TextInk\"") && !s.MatchBehind)
+                    s.TextInk = s.Tone == OverlayTone.Light ? TextOnlyInk.Black : TextOnlyInk.White;
+                return s;
             }
         }
         catch (Exception)

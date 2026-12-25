@@ -134,6 +134,9 @@ public sealed class OverlayWindow : Window
         _pauseTimer = DispatcherQueue.CreateTimer();
         _pauseTimer.IsRepeating = false;
         _pauseTimer.Tick += (_, _) => OnPausedLong();
+
+        // Back in ghost mode if it was on when Overtone last closed.
+        if (settings.Ghost) Ghost = true;
     }
 
     public event Action? StateChanged;
@@ -375,13 +378,14 @@ public sealed class OverlayWindow : Window
         return c.X >= r.X && c.Y >= r.Y && c.X < r.X + r.Width && c.Y < r.Y + r.Height;
     }
 
-    /// <summary>With no background, text contrasts with what's behind (tray menu); off, the tone decides.</summary>
-    public bool MatchBehind
+    /// <summary>With no background, text that contrasts with what's behind, or always white or black (tray menu).</summary>
+    public TextOnlyInk TextInk
     {
-        get => _settings.MatchBehind;
+        get => _settings.TextInk;
         set
         {
-            _settings.MatchBehind = value;
+            _settings.TextInk = value;
+            _settings.MatchBehind = value == TextOnlyInk.Adapt;
             _settings.Save();
             UpdateBehindTimer();
             StateChanged?.Invoke();
@@ -420,11 +424,21 @@ public sealed class OverlayWindow : Window
     /// <summary>
     /// Samples the screen around the overlay twice a second while it's on screen with no
     /// background and matching is on. Stopped, the last answer stays (no flash on the
-    /// next show) unless matching is off or a background is back.
+    /// next show) unless matching is off or a background is back. Fixed white or black
+    /// text stands in for that answer, so it holds whatever is behind.
     /// </summary>
     private void UpdateBehindTimer()
     {
-        var on = _settings.MatchBehind && _settings.Background == OverlayBackground.None;
+        var none = _settings.Background == OverlayBackground.None;
+        if (none && _settings.TextInk != TextOnlyInk.Adapt)
+        {
+            _behindTimer?.Stop();
+            _behindPending = null;
+            // Black text is what a light screen gets; white, what a dark one gets.
+            _view.BehindLight = _settings.TextInk == TextOnlyInk.Black;
+            return;
+        }
+        var on = none;
         if (on && _onScreen)
         {
             if (_behindTimer is null)
@@ -467,7 +481,7 @@ public sealed class OverlayWindow : Window
     private void ApplyBehind(double l)
     {
         // Stopped meanwhile (matching off, a background back): ignore the late answer.
-        if (!_settings.MatchBehind || _settings.Background != OverlayBackground.None) return;
+        if (_settings.TextInk != TextOnlyInk.Adapt || _settings.Background != OverlayBackground.None) return;
         // White and black text contrast equally (WCAG) at a luminance of about 0.18.
         // Flipping needs a clear margin past it, and two samples in a row, so video or a
         // scrolling page doesn't make the text strobe; the very first answer is immediate.
@@ -527,8 +541,8 @@ public sealed class OverlayWindow : Window
     /// <summary>
     /// Ghost mode (tray menu, Ctrl+Alt+Shift+G): the overlay dims and clicks pass
     /// through it, except on the transport controls, which stay usable (lyrics, the
-    /// progress bar and the card itself don't take clicks). Not persisted, as on macOS:
-    /// launching into a click-through overlay would look broken.
+    /// progress bar and the card itself don't take clicks). Remembered across launches;
+    /// the tray menu and the shortcut always reach it, so it can't strand the user.
     /// </summary>
     public bool Ghost
     {
@@ -537,6 +551,11 @@ public sealed class OverlayWindow : Window
         {
             if (_ghost == value) return;
             _ghost = value;
+            if (_settings.Ghost != value)
+            {
+                _settings.Ghost = value;
+                _settings.Save();
+            }
             if (value) EndDrag();
             _overControls = false;
             Win32.SetClickThrough(_hwnd, value);
